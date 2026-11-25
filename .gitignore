@@ -1,0 +1,11 @@
+target/
+node_modules/
+.next/
+.state/
+.bin/
+*.log
+.claude/
+.venv/
+__pycache__/
+*.egg-info/
+vendor/

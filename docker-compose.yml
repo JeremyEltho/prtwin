@@ -1,0 +1,16 @@
+# Local infra for PRTwin: the "production" source DB, control plane metadata DB, and the Redis Streams trace bus.
+services:
+  infra-pg:
+    image: postgres:16-alpine
+    container_name: prtwin-infra-pg
+    environment:
+      POSTGRES_PASSWORD: prtwin
+    ports: ["127.0.0.1:5432:5432"]
+    command: ["postgres", "-c", "shared_buffers=512MB", "-c", "max_wal_size=4GB"]
+    volumes: [infra-pg:/var/lib/postgresql/data]
+  redis:
+    image: redis:7-alpine
+    container_name: prtwin-redis
+    ports: ["127.0.0.1:6379:6379"]
+volumes:
+  infra-pg: {}
