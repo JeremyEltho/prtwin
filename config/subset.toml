@@ -1,0 +1,48 @@
+# Which slice of production a PR environment gets, and how every text column is sanitized.
+
+[subset]
+root_table = "users"
+root_count = 10000
+seed = "prtwin-v1"
+full_copy = ["categories", "products", "feature_flags"]
+skip = ["audit_log"]
+
+[[subset.invariants]]
+name = "every order has its payment"
+sql = "SELECT count(*) FROM orders o WHERE NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id)"
+
+[[subset.invariants]]
+name = "order totals match their line items"
+sql = "SELECT count(*) FROM orders o WHERE o.total_cents <> (SELECT coalesce(sum(qty * unit_price_cents), 0) FROM order_items i WHERE i.order_id = o.id)"
+
+[[subset.invariants]]
+name = "payments cover the order amount"
+sql = "SELECT count(*) FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.amount_cents <> o.total_cents"
+
+[scrub]
+key_env = "PRTWIN_SCRUB_KEY"
+
+[scrub.columns]
+"categories.name" = "keep"
+"products.sku" = "keep"
+"products.name" = "keep"
+"feature_flags.name" = "keep"
+"users.email" = "email"
+"users.full_name" = "name"
+"users.phone" = "phone"
+"users.tax_id" = "null"
+# Everyone in a PR env can log in with the password "prtwin".
+"users.password_hash" = { const = "$2b$12$C6UzMDM.H6dfI/f/IKcEeO5Q7Ql8u3yq4o0r1Rk0Xoq3pYkz8kq1K" }
+"addresses.line1" = "street"
+"addresses.city" = "keep"
+"addresses.zip" = "zip"
+"orders.status" = "keep"
+"orders.confirmation" = "keep"
+"payments.card_brand" = "keep"
+"payments.card_number" = "card"
+"payments.card_last4" = "keep_reviewed"
+"payments.processor_ref" = "hash"
+"api_keys.token" = "secret"
+"support_tickets.body" = "free_text"
+"audit_log.actor" = "email"
+"audit_log.detail" = "free_text"
