@@ -191,7 +191,8 @@ def verify(g: Graph, db: psycopg.Connection) -> VerifyReport:
         pk = " || ',' || ".join(f"{qi(c)}::text" for c in table.pk) if table.pk else "ctid::text"
         sel = ", ".join(f"{qi(c)}::text" for c in cols)
         rep.columns_scanned += len(cols)
-        with db.cursor(name=f"verify_{t}") as cur:  # server side cursor: do not hold whole tables in memory
+        # Server side cursor (needs a transaction): stream rows instead of holding whole tables in memory.
+        with db.transaction(), db.cursor(name=f"verify_{t}") as cur:
             cur.itersize = 5000
             cur.execute(f"SELECT {pk}, {sel} FROM {qi(t)}")
             for row in cur:
