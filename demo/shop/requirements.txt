@@ -1,0 +1,4 @@
+psycopg[binary]==3.2.13
+psycopg-pool==3.2.7
+opentelemetry-sdk==1.29.0
+opentelemetry-exporter-otlp-proto-http==1.29.0
