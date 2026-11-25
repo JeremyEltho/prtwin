@@ -46,9 +46,9 @@ def _synthetic(kind: str, m: str) -> bool:
     if kind == "email":
         return m.lower().endswith("@example.test")
     if kind == "phone":
-        # NANP reserves 555-0100 through 555-0199 for fiction.
+        # Only the exact shape the scrubber emits: (555) 555-01NN, a NANP fictional number.
         d = _digits(m)
-        return len(d) == 10 and d[3:8] == "55501"
+        return len(d) == 10 and d.startswith("55555501")
     return False
 
 
