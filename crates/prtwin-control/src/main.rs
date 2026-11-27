@@ -11,6 +11,8 @@ mod reaper;
 #[allow(dead_code)]
 mod runtime;
 #[allow(dead_code)]
+mod snapshot;
+#[allow(dead_code)]
 mod storage;
 #[allow(dead_code)]
 mod util;
