@@ -7,6 +7,8 @@ mod db;
 #[allow(dead_code)]
 mod envs;
 #[allow(dead_code)]
+mod reaper;
+#[allow(dead_code)]
 mod runtime;
 #[allow(dead_code)]
 mod storage;
