@@ -1,5 +1,9 @@
 #[allow(dead_code)]
+mod builder;
+#[allow(dead_code)]
 mod config;
+#[allow(dead_code)]
+mod db;
 #[allow(dead_code)]
 mod runtime;
 #[allow(dead_code)]
