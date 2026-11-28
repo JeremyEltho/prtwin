@@ -104,3 +104,53 @@ impl SnapshotStore for ZfsStore {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// No ZFS kernel module in CI, so drive the store against a shim that logs argv and
+    /// answers the read only queries the way `zfs` does.
+    fn shim(dir: &std::path::Path) -> (String, PathBuf) {
+        let log = dir.join("argv.log");
+        let bin = dir.join("zfs");
+        std::fs::write(
+            &bin,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> {log}\ncase \"$1 $2\" in\n  'get -H') echo /tank/prtwin/x ;;\n  'get -Hp') echo 4096 ;;\n  'list -H')\n    case \"$*\" in *snapshot*) printf 'tank/prtwin/golden/a@sealed\\ntank/prtwin/golden/b@sealed\\n' ;; *-d*) printf 'tank/prtwin/envs\\ntank/prtwin/envs/e1\\n' ;; esac ;;\nesac\n",
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (bin.to_string_lossy().to_string(), log)
+    }
+
+    #[tokio::test]
+    async fn issues_the_expected_zfs_commands() {
+        let dir = std::env::temp_dir().join(format!("prtwin-zfs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (bin, log) = shim(&dir);
+        let z = ZfsStore::new("tank/prtwin".into(), bin);
+        z.begin_snapshot("shop-1").await.unwrap();
+        z.commit_snapshot("shop-1").await.unwrap();
+        assert_eq!(z.latest_snapshot().await.unwrap().as_deref(), Some("b"));
+        assert_eq!(z.clone_snapshot("shop-1", "env1").await.unwrap(), PathBuf::from("/tank/prtwin/x"));
+        assert_eq!(z.clone_bytes("env1").await.unwrap(), 4096);
+        assert_eq!(z.list_clones().await.unwrap(), vec!["e1".to_string()]);
+        z.destroy_clone("env1").await.unwrap();
+        assert!(z.clone_snapshot("x; rm -rf /", "env2").await.is_err());
+        let calls = std::fs::read_to_string(&log).unwrap();
+        for expected in [
+            "create -p -o recordsize=8k -o compression=lz4 tank/prtwin/golden/shop-1",
+            "snapshot tank/prtwin/golden/shop-1@sealed",
+            "set readonly=on tank/prtwin/golden/shop-1",
+            "clone -o readonly=off tank/prtwin/golden/shop-1@sealed tank/prtwin/envs/env1",
+            "get -Hp -o value written tank/prtwin/envs/env1",
+            "destroy -r tank/prtwin/envs/env1",
+        ] {
+            assert!(calls.lines().any(|l| l == expected), "missing `{expected}` in:\n{calls}");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
