@@ -76,6 +76,11 @@ def execute(s: RunSettings) -> int:
             progress=lambda i, n: ctl.status(s.run_id, "replaying", progress=i, total=n),
         )
         rep = diff.build(reqs, paired, s.diff)
+        if rep["errors"] > max(1, len(reqs) // 100):
+            raise RuntimeError(
+                f"{rep['errors']} of {len(reqs)} requests failed at the transport level; "
+                "an environment went away mid replay, so this run proves nothing"
+            )
     except Exception as e:  # noqa: BLE001
         log.exception("run failed")
         ctl.result(s.run_id, {"error": str(e)})
