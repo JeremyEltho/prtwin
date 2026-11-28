@@ -1,0 +1,61 @@
+# PRTwin control plane config used by the local end to end run (scripts/e2e.sh).
+# Lifecycle timers are shortened so idle suspend and abandonment are observable in minutes.
+
+listen = "0.0.0.0:8080"
+otlp_endpoint_for_envs = "http://host.docker.internal:4318"
+self_url = "http://127.0.0.1:8080"
+control_db_url = "postgres://postgres:prtwin@127.0.0.1:5432/prtwin_control"
+redis_url = "redis://127.0.0.1:6379"
+state_dir = ".state"
+
+[python]
+# prtwin-subset and prtwin-replay live here (pip install -e python)
+bin_dir = "python/.venv/bin"
+
+[storage]
+# Production: backend = "zfs", dataset = "tank/prtwin"
+backend = "overlay"
+
+[runtime]
+# Production: kind = "kubernetes"
+kind = "docker"
+network = "prtwin"
+pg_image = "postgres:16-alpine"
+
+[runtime.resources]
+pg_cpu = 1.0
+pg_mem_mb = 1024
+app_cpu = 0.5
+app_mem_mb = 512
+
+[lifecycle]
+idle_suspend_secs = 45
+abandon_after_secs = 600
+reaper_interval_secs = 5
+
+[pricing]
+vcpu_hour = 0.0445
+gib_hour = 0.0049225
+storage_gib_hour = 0.000233
+
+[github]
+api_url = "http://127.0.0.1:9911"
+token_env = "PRTWIN_GITHUB_TOKEN"
+webhook_secret_env = "PRTWIN_WEBHOOK_SECRET"
+auto_replay = false
+dashboard_url = "http://localhost:3001"
+
+[replay]
+max_requests = 20000
+warmup = 200
+p95_regression_pct = 20.0
+min_abs_ms = 1.0
+min_samples = 30
+ignore_json_paths = []
+
+[repos."acme/shop"]
+git = ".state/repos/shop"
+service = "shop"
+database = "shop"
+subset_config = "config/subset.toml"
+source_db_url = "postgres://postgres:prtwin@127.0.0.1:5432/shop_source"
