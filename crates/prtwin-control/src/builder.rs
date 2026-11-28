@@ -9,7 +9,8 @@ use tokio::sync::Mutex;
 static BUILD_LOCK: Mutex<()> = Mutex::const_new(());
 
 pub fn image_name(repo: &RepoConfig, sha: &str) -> String {
-    format!("prtwin/{}:{}", repo.service, &sha[..sha.len().min(12)])
+    let reg = repo.image_registry.as_deref().unwrap_or("prtwin");
+    format!("{reg}/{}:{}", repo.service, &sha[..sha.len().min(12)])
 }
 
 pub async fn resolve(repo: &RepoConfig, rev: &str) -> Result<String> {
@@ -19,6 +20,9 @@ pub async fn resolve(repo: &RepoConfig, rev: &str) -> Result<String> {
 /// `pip` is the Python plane's pip, used to vendor dependencies of Python apps under test.
 pub async fn ensure_image(repo: &RepoConfig, sha: &str, work: &Path, pip: &str) -> Result<String> {
     let image = image_name(repo, sha);
+    if repo.image_registry.is_some() {
+        return Ok(image);
+    }
     let _guard = BUILD_LOCK.lock().await;
     if run("docker", &["image", "inspect", &image]).await.is_ok() {
         return Ok(image);

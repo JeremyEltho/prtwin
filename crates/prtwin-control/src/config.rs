@@ -197,6 +197,10 @@ pub struct RepoConfig {
     pub subset_config: PathBuf,
     /// Production source to slice from.
     pub source_db_url: String,
+    /// When set, CI pushes `<registry>/<service>:<sha12>` and PRTwin references it instead of
+    /// building locally (the Kubernetes setup).
+    #[serde(default)]
+    pub image_registry: Option<String>,
 }
 
 impl Config {
