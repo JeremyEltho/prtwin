@@ -119,6 +119,9 @@ def _default(v):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    # Headers and body go out as separate writes; without TCP_NODELAY every keepalive response
+    # stalls about 40ms on Nagle plus delayed ACK.
+    disable_nagle_algorithm = True
 
     def _handle(self):
         url = urlsplit(self.path)

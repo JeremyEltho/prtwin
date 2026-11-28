@@ -113,6 +113,9 @@ def store(r: redis.Redis, reqs: list[RecordedRequest]) -> int:
 def make_handler(r: redis.Redis):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
+        # Headers and body go out as separate writes; without TCP_NODELAY every keepalive response
+        # stalls about 40ms on Nagle plus delayed ACK.
+        disable_nagle_algorithm = True
 
         def _send(self, code: int, body: bytes, ctype: str) -> None:
             self.send_response(code)
