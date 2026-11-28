@@ -13,7 +13,7 @@ def markdown(r: dict, title: str, link: str | None = None) -> str:
         f"| Replay time | {r['replay_ms'] / 1000:.1f}s |", "",
     ]
     if r["regressions"]:
-        out.append(f"**Latency regressions** (P95, paired replay, warmup {r['warmup']} excluded):\n")
+        out.append(f"**Latency regressions** (P95, paired replay, paired bootstrap CI, warmup {r['warmup']} excluded):\n")
         out += [f"- `{line}`" for line in r["regressions"]] + [""]
     out += ["| Route | n | base P50 | PR P50 | base P95 | PR P95 | P95 delta | diffs |", "|---|---:|---:|---:|---:|---:|---:|---:|"]
     for rt in r["routes"]:

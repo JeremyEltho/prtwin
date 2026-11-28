@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     def thresholds(sp):
         sp.add_argument("--max-requests", type=int, default=20000)
         sp.add_argument("--warmup", type=int, default=200)
-        sp.add_argument("--p95-regression-pct", type=float, default=20.0)
+        sp.add_argument("--p95-regression-pct", type=float, default=10.0)
         sp.add_argument("--min-abs-ms", type=float, default=1.0)
         sp.add_argument("--min-samples", type=int, default=30)
         sp.add_argument("--ignore-json-path", action="append", default=[])

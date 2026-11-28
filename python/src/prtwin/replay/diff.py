@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import math
+
+import numpy as np
 from dataclasses import asdict, dataclass, field
 
 from .engine import Observation, Paired
@@ -13,10 +15,12 @@ _MISSING = object()
 @dataclass
 class DiffConfig:
     warmup: int = 200
-    p95_regression_pct: float = 20.0
+    p95_regression_pct: float = 10.0
     min_abs_ms: float = 1.0
     min_samples: int = 30
     ignore_json_paths: list[str] = field(default_factory=list)  # dotted; `*` matches any key or index
+    bootstrap_resamples: int = 1000
+    confidence: float = 0.95
 
 
 def percentile(sorted_vals: list[float], p: float) -> float:
@@ -35,6 +39,21 @@ def latency(vals: list[float]) -> dict:
         "p99_ms": percentile(v, 99),
         "mean_ms": sum(v) / len(v) if v else 0.0,
     }
+
+
+def p95_delta_ci(base: list[float], head: list[float], resamples: int, confidence: float, seed: int = 0) -> tuple[float, float]:
+    """Paired bootstrap CI for the relative P95 change. Pairs are resampled together, so host noise
+    that hit both sides of a request cancels instead of widening the interval."""
+    if len(base) < 2:
+        return (0.0, 0.0)
+    b, h = np.asarray(base), np.asarray(head)
+    idx = np.random.default_rng(seed).integers(0, len(b), size=(resamples, len(b)))
+    bp = np.percentile(b[idx], 95, axis=1, method="inverted_cdf")
+    hp = np.percentile(h[idx], 95, axis=1, method="inverted_cdf")
+    rel = (hp - bp) / np.where(bp > 0, bp, np.nan) * 100
+    a = (1 - confidence) / 2 * 100
+    lo, hi = np.nanpercentile(rel, [a, 100 - a])
+    return (float(lo), float(hi))
 
 
 def _strip(v, path: list[str]) -> None:
@@ -129,13 +148,17 @@ def build(reqs: list[RecordedRequest], paired: Paired, cfg: DiffConfig) -> dict:
         bl, hl = latency(e["base"]), latency(e["head"])
         d95 = delta(bl["p95_ms"], hl["p95_ms"])
         enough = len(e["base"]) >= cfg.min_samples and abs(hl["p95_ms"] - bl["p95_ms"]) >= cfg.min_abs_ms
-        regressed = enough and d95 >= cfg.p95_regression_pct
-        improved = enough and d95 <= -cfg.p95_regression_pct
+        lo, hi = p95_delta_ci(e["base"], e["head"], cfg.bootstrap_resamples, cfg.confidence) if enough else (0.0, 0.0)
+        # Big enough to matter AND not explainable by noise: the whole CI sits on one side of zero.
+        regressed = enough and d95 >= cfg.p95_regression_pct and lo > 0
+        improved = enough and d95 <= -cfg.p95_regression_pct and hi < 0
         if regressed:
-            regressions.append(f"{route}: P95 {bl['p95_ms']:.2f}ms -> {hl['p95_ms']:.2f}ms ({d95:+.0f}%)")
+            regressions.append(
+                f"{route}: P95 {bl['p95_ms']:.2f}ms -> {hl['p95_ms']:.2f}ms ({d95:+.0f}%, {cfg.confidence:.0%} CI {lo:+.0f}% to {hi:+.0f}%)"
+            )
         routes.append({
             "route": route, "samples": len(e["base"]), "base": bl, "head": hl,
-            "p95_delta_pct": d95, "p50_delta_pct": delta(bl["p50_ms"], hl["p50_ms"]),
+            "p95_delta_pct": d95, "p95_delta_ci": [lo, hi], "p50_delta_pct": delta(bl["p50_ms"], hl["p50_ms"]),
             "regressed": regressed, "improved": improved, "behavioral_diffs": e["diffs"],
         })
     n = max(len(reqs), 1)

@@ -181,7 +181,7 @@ pub struct ReplayConfig {
 }
 impl Default for ReplayConfig {
     fn default() -> Self {
-        Self { max_requests: 20000, warmup: 200, p95_regression_pct: 20.0, min_abs_ms: 1.0, min_samples: 30, ignore_json_paths: vec![] }
+        Self { max_requests: 20000, warmup: 200, p95_regression_pct: 10.0, min_abs_ms: 1.0, min_samples: 30, ignore_json_paths: vec![] }
     }
 }
 

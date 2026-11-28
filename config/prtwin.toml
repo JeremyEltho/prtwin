@@ -48,7 +48,8 @@ dashboard_url = "http://localhost:3001"
 [replay]
 max_requests = 20000
 warmup = 200
-p95_regression_pct = 20.0
+# A route regresses when P95 rises this much AND the paired bootstrap 95% CI excludes zero.
+p95_regression_pct = 10.0
 min_abs_ms = 1.0
 min_samples = 30
 ignore_json_paths = []
