@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; margin: 16px; max-width: 1100px; }
+table { border-collapse: collapse; }
+th, td { border: 1px solid #ccc; padding: 4px 8px; text-align: left; }
+pre { white-space: pre-wrap; word-break: break-word; }
+.wrap { overflow-x: auto; }
+.bad { color: red; }
