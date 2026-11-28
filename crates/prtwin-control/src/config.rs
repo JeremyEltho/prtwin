@@ -228,3 +228,19 @@ impl Config {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shipped_configs_parse() {
+        for raw in [include_str!("../../../config/prtwin.toml"), include_str!("../../../config/prtwin.k8s.toml")] {
+            let cfg: Config = toml::from_str(raw).unwrap();
+            assert!(cfg.repos.contains_key("acme/shop"));
+        }
+        let k8s: Config = toml::from_str(include_str!("../../../config/prtwin.k8s.toml")).unwrap();
+        assert!(matches!(k8s.storage, StorageConfig::Zfs { .. }));
+        assert!(matches!(k8s.runtime, RuntimeConfig::Kubernetes { .. }));
+        assert_eq!(k8s.repos["acme/shop"].image_registry.as_deref(), Some("ghcr.io/acme"));
+    }
+}
