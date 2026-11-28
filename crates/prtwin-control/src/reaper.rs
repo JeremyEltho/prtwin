@@ -5,7 +5,7 @@ use crate::db;
 use crate::envs::{Shared, ROLE_PREVIEW, ROLE_RECORD};
 use anyhow::Result;
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tracing::{info, warn};
 
@@ -24,14 +24,16 @@ pub async fn tick(app: &Shared) -> Result<TickReport> {
     let mut rep = TickReport::default();
     let lc = &app.cfg.lifecycle;
     let now = chrono::Utc::now();
-    let closed: HashSet<(String, i32)> = app
+    // PR -> when it was closed. Only envs created before the close belong to the closed PR; anything
+    // created later (a reopen racing the webhook, a manual run on an old PR number) is left alone.
+    let closed: HashMap<(String, i32), chrono::DateTime<chrono::Utc>> = app
         .db
         .get()
         .await?
-        .query("SELECT repo, pr FROM prs WHERE state = 'closed'", &[])
+        .query("SELECT repo, pr, coalesce(closed_at, updated_at) FROM prs WHERE state = 'closed'", &[])
         .await?
         .into_iter()
-        .map(|r| (r.get(0), r.get(1)))
+        .map(|r| ((r.get(0), r.get(1)), r.get(2)))
         .collect();
     let live = db::list_envs(&app.db, false).await?;
     for e in &live {
@@ -40,7 +42,8 @@ pub async fn tick(app: &Shared) -> Result<TickReport> {
             rep.metered += 1;
         }
         let idle = (now - e.last_active_at).num_seconds();
-        let destroy_reason = if closed.contains(&(e.repo.clone(), e.pr)) {
+        let closed_before = closed.get(&(e.repo.clone(), e.pr)).is_some_and(|at| e.created_at <= *at);
+        let destroy_reason = if closed_before {
             Some("pr_closed")
         } else if e.role == ROLE_PREVIEW && idle > lc.abandon_after_secs as i64 {
             Some("abandoned")
