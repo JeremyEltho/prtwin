@@ -1,0 +1,202 @@
+# PRTwin control plane on Kubernetes.
+#
+# Topology: one or more storage nodes carry a ZFS pool (label prtwin.dev/storage=zfs). The control
+# plane runs on a storage node (it creates clones with the zfs CLI), and every environment's
+# Postgres is pinned to that node and mounts its clone via hostPath. Apps run anywhere.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: prtwin-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prtwin-control
+  namespace: prtwin-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prtwin-control
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "services", "resourcequotas"]
+    verbs: ["get", "list", "watch", "create", "patch", "update", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list", "watch", "create", "patch", "update", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prtwin-control
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prtwin-control
+subjects:
+  - kind: ServiceAccount
+    name: prtwin-control
+    namespace: prtwin-system
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prtwin-config
+  namespace: prtwin-system
+data:
+  prtwin.toml: |
+    listen = "0.0.0.0:8080"
+    otlp_endpoint_for_envs = "http://prtwin-ingest.prtwin-system.svc.cluster.local:4318"
+    self_url = "http://prtwin-control.prtwin-system.svc.cluster.local:8080"
+    control_db_url = "postgres://prtwin:prtwin@prtwin-control-db.prtwin-system.svc.cluster.local:5432/prtwin_control"
+    redis_url = "redis://prtwin-redis.prtwin-system.svc.cluster.local:6379"
+    state_dir = "/srv/prtwin/state"
+
+    [python]
+    bin_dir = "/opt/prtwin/bin"
+
+    [storage]
+    backend = "zfs"
+    dataset = "tank/prtwin"
+
+    [runtime]
+    kind = "kubernetes"
+    pg_image = "postgres:16-alpine"
+    storage_node_selector = { "prtwin.dev/storage" = "zfs" }
+
+    [runtime.resources]
+    pg_cpu = 1.0
+    pg_mem_mb = 1024
+    app_cpu = 0.5
+    app_mem_mb = 512
+
+    [lifecycle]
+    idle_suspend_secs = 900
+    abandon_after_secs = 259200
+    reaper_interval_secs = 30
+
+    [github]
+    token_env = "PRTWIN_GITHUB_TOKEN"
+    webhook_secret_env = "PRTWIN_WEBHOOK_SECRET"
+    auto_replay = true
+    dashboard_url = "https://prtwin.example.com"
+
+    [repos."acme/shop"]
+    git = "/srv/prtwin/repos/shop"
+    service = "shop"
+    database = "shop"
+    subset_config = "/etc/prtwin/subset.toml"
+    source_db_url = "postgres://readonly@prod-replica.internal:5432/shop"
+    image_registry = "ghcr.io/acme"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prtwin-control
+  namespace: prtwin-system
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: prtwin-control }
+  template:
+    metadata:
+      labels: { app: prtwin-control }
+    spec:
+      serviceAccountName: prtwin-control
+      nodeSelector: { prtwin.dev/storage: zfs }
+      containers:
+        - name: control
+          image: ghcr.io/acme/prtwin-control:latest
+          args: ["--config", "/etc/prtwin/prtwin.toml", "serve"]
+          ports: [{ containerPort: 8080 }]
+          envFrom: [{ secretRef: { name: prtwin-secrets } }]
+          securityContext:
+            privileged: true # zfs create/clone/destroy talk to /dev/zfs
+          readinessProbe: { httpGet: { path: /healthz, port: 8080 } }
+          resources:
+            requests: { cpu: "500m", memory: 512Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/prtwin }
+            - { name: dev-zfs, mountPath: /dev/zfs }
+            - { name: pool, mountPath: /tank, mountPropagation: Bidirectional }
+            - { name: state, mountPath: /srv/prtwin }
+      volumes:
+        - name: config
+          configMap: { name: prtwin-config }
+        - name: dev-zfs
+          hostPath: { path: /dev/zfs, type: CharDevice }
+        - name: pool
+          hostPath: { path: /tank, type: Directory }
+        - name: state
+          hostPath: { path: /var/lib/prtwin, type: DirectoryOrCreate }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prtwin-control
+  namespace: prtwin-system
+spec:
+  selector: { app: prtwin-control }
+  ports: [{ port: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prtwin-redis
+  namespace: prtwin-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: prtwin-redis }
+  template:
+    metadata:
+      labels: { app: prtwin-redis }
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          args: ["--appendonly", "yes"]
+          ports: [{ containerPort: 6379 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prtwin-redis
+  namespace: prtwin-system
+spec:
+  selector: { app: prtwin-redis }
+  ports: [{ port: 6379 }]
+---
+# OTLP/HTTP ingest (Python): recording envs export spans here, it appends them to Redis Streams.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prtwin-ingest
+  namespace: prtwin-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: prtwin-ingest }
+  template:
+    metadata:
+      labels: { app: prtwin-ingest }
+    spec:
+      containers:
+        - name: ingest
+          image: ghcr.io/acme/prtwin-control:latest
+          command: ["prtwin-ingest", "--listen", "0.0.0.0:4318", "--redis", "redis://prtwin-redis.prtwin-system.svc.cluster.local:6379"]
+          ports: [{ containerPort: 4318 }]
+          readinessProbe: { httpGet: { path: /healthz, port: 4318 } }
+          resources:
+            requests: { cpu: "250m", memory: 128Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prtwin-ingest
+  namespace: prtwin-system
+spec:
+  selector: { app: prtwin-ingest }
+  ports: [{ port: 4318 }]

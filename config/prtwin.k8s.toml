@@ -1,0 +1,44 @@
+# Mirrors the ConfigMap in deploy/k8s/prtwin.yaml.
+listen = "0.0.0.0:8080"
+otlp_endpoint_for_envs = "http://prtwin-ingest.prtwin-system.svc.cluster.local:4318"
+self_url = "http://prtwin-control.prtwin-system.svc.cluster.local:8080"
+control_db_url = "postgres://prtwin:prtwin@prtwin-control-db.prtwin-system.svc.cluster.local:5432/prtwin_control"
+redis_url = "redis://prtwin-redis.prtwin-system.svc.cluster.local:6379"
+state_dir = "/srv/prtwin/state"
+
+[python]
+bin_dir = "/opt/prtwin/bin"
+
+[storage]
+backend = "zfs"
+dataset = "tank/prtwin"
+
+[runtime]
+kind = "kubernetes"
+pg_image = "postgres:16-alpine"
+storage_node_selector = { "prtwin.dev/storage" = "zfs" }
+
+[runtime.resources]
+pg_cpu = 1.0
+pg_mem_mb = 1024
+app_cpu = 0.5
+app_mem_mb = 512
+
+[lifecycle]
+idle_suspend_secs = 900
+abandon_after_secs = 259200
+reaper_interval_secs = 30
+
+[github]
+token_env = "PRTWIN_GITHUB_TOKEN"
+webhook_secret_env = "PRTWIN_WEBHOOK_SECRET"
+auto_replay = true
+dashboard_url = "https://prtwin.example.com"
+
+[repos."acme/shop"]
+git = "/srv/prtwin/repos/shop"
+service = "shop"
+database = "shop"
+subset_config = "/etc/prtwin/subset.toml"
+source_db_url = "postgres://readonly@prod-replica.internal:5432/shop"
+image_registry = "ghcr.io/acme"
