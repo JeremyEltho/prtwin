@@ -48,7 +48,19 @@ pub async fn ensure_image(repo: &RepoConfig, sha: &str, work: &Path, pip: &str) 
             .await
             .context("vendoring Python dependencies")?;
     }
-    run("docker", &["build", "-q", "-t", &image, &d]).await.context("building image")?;
+    // Use the cached base image when present, and ride out registry rate limits instead of failing the PR.
+    let mut attempt = 0;
+    loop {
+        match run("docker", &["build", "-q", "--pull=false", "-t", &image, &d]).await {
+            Ok(_) => break,
+            Err(e) if attempt < 4 && { let m = e.to_string(); m.contains("429") || m.contains("oo many requests") || m.contains("timeout") } => {
+                attempt += 1;
+                tracing::warn!(attempt, "image build hit a transient registry error, retrying");
+                tokio::time::sleep(std::time::Duration::from_secs(5 * attempt)).await;
+            }
+            Err(e) => return Err(e).context("building image"),
+        }
+    }
     tokio::fs::remove_dir_all(&dir).await.ok();
     Ok(image)
 }
